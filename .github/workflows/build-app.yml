@@ -59,8 +59,8 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android SDK components
-        run: sdkmanager "ndk;29.0.14033849" "cmake;3.31.6"
+      # NDK(29.0.14033849) 与 CMake 由 AGP 依据 ndkVersion / externalNativeBuild 在构建时自动安装，
+      # 不再手动 sdkmanager —— 手动下载该 beta 版 NDK 常出现 "ZipFile unknown archive" 导致失败。
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
