@@ -19,7 +19,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.juhao.murexide"
+        applicationId = "com.juhao.murexideoc"
         minSdk = 24
         targetSdk = 37
         versionCode = 4
