@@ -38,14 +38,32 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file("keystore/release.jks")
+            storePassword = "murexide-oc-2026"
+            keyAlias = "murexide"
+            keyPassword = "murexide-oc-2026"
+            // 允许使用 v1/v2/v3 签名方案，兼容新旧 Android
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        debug {
+            // 调试包也使用固定签名，避免 debug/release 签名不一致导致无法覆盖安装
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

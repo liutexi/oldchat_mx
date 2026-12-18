@@ -14,6 +14,20 @@ git submodule update --init --recursive
 
 Android 构建环境需要 CMake 3.22.1 和 NDK 28.2.13676358。
 
+## 固定签名
+
+项目内置了一份固定的 release 签名（`app/keystore/release.jks`），debug 与 release 构建均使用它，
+保证任何环境打出的包签名一致、可覆盖安装升级。签名信息：
+
+| 项 | 值 |
+| --- | --- |
+| 文件 | `app/keystore/release.jks` |
+| 别名 / 密码 | `murexide` / `murexide-oc-2026` |
+| 有效期 | 2026-12-18 至 2054-05-05 |
+| SHA-256 | `2A:30:22:80:94:48:63:61:9E:8B:2B:FD:F9:94:04:9B:37:90:61:23:D0:56:36:B9:C1:FB:2E:BC:0F:BA:EB:49` |
+
+如需换成自己的签名，替换该 keystore 并同步修改 `app/build.gradle.kts` 中 `signingConfigs` 的别名与密码即可。
+
 # OC 开放网关后端（oc.mcl0.cn）
 
 本分支在保留原云湖后端的同时，新增了一套对接 [旧聊 Next 开放网关](https://oc.mcl0.cn/api-docs) 的后端实现。

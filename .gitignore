@@ -16,6 +16,8 @@ Thumbs.db
 
 *.jks
 *.keystore
+# 固定 release 签名随仓库分发，保证各环境打出同一签名、可覆盖安装
+!app/keystore/release.jks
 
 claude
 
