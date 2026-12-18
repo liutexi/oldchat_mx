@@ -4,6 +4,10 @@ import com.juhao.murexide.data.ConversationDetail
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.data.UserMedal
 import com.juhao.murexide.network.NetworkClient
+import com.juhao.murexide.network.oc.OcApi
+import com.juhao.murexide.network.oc.OcBackend
+import com.juhao.murexide.network.oc.OcMappers
+import com.juhao.murexide.data.oc.OcStore
 import com.juhao.murexide.proto.bot.bot_info
 import com.juhao.murexide.proto.bot.bot_info_send
 import com.juhao.murexide.proto.group.edit_group
@@ -43,6 +47,53 @@ class ConversationDetailRepository(
         chatId: String,
         chatType: Int
     ): Result<ConversationDetail> {
+        if (OcBackend.enabled && chatType != 3) {
+            val result = runCatching {
+                val cid = chatId.toLongOrNull() ?: throw IllegalArgumentException("非法会话 ID")
+                if (chatType == 2) {
+                    val info = OcApi.chatInfo(cid)
+                    val chat = info.chat
+                    ConversationDetail(
+                        chatId = chatId,
+                        chatType = 2,
+                        name = chat.title,
+                        avatarUrl = chat.avatar_url,
+                        introduction = chat.announcement,
+                        groupId = chatId,
+                        memberCount = chat.member_count.toLong(),
+                        permissionLevel = when (info.my_role) {
+                            3 -> 100
+                            2 -> 2
+                            else -> 0
+                        }
+                    )
+                } else {
+                    // 私聊：从会话列表取对方资料
+                    val dlg = OcApi.dialogs().dialogs.firstOrNull { it.chat_id == cid }
+                    val peers = OcApi.users(listOfNotNull(dlg?.peer_user_id?.takeIf { it > 0 }))
+                    val user = peers.firstOrNull()
+                    ConversationDetail(
+                        chatId = chatId,
+                        chatType = 1,
+                        name = user?.let { OcMappers.displayName(it) } ?: dlg?.title ?: "",
+                        avatarUrl = user?.let { OcMappers.avatarOf(it) } ?: dlg?.avatar_url ?: "",
+                        introduction = user?.bio ?: ""
+                    )
+                }
+            }
+            result.onSuccess { detail ->
+                LocalCache.currentAccountId()?.let { accountId ->
+                    LocalCache.putPayload(
+                        accountId = accountId,
+                        kind = LocalCache.KIND_DETAIL,
+                        scope = "$chatType:$chatId",
+                        payload = json.encodeToString(ConversationDetail.serializer(), detail),
+                        ttlMs = 15 * 60_000L
+                    )
+                }
+            }
+            return result
+        }
         val result = when (chatType) {
             2 -> getGroupDetail(token, chatId)
             3 -> getBotDetail(token, chatId)

@@ -7,6 +7,11 @@ import com.juhao.murexide.data.ContactRequestList
 import com.juhao.murexide.data.DeleteFriendResponse
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.network.NetworkClient
+import com.juhao.murexide.network.oc.OcApi
+import com.juhao.murexide.network.oc.OcBackend
+import com.juhao.murexide.network.oc.OcMappers
+import com.juhao.murexide.network.oc.OcPublicUser
+import com.juhao.murexide.network.oc.OcFriendRequest
 import com.juhao.murexide.proto.friend.address_book_list
 import com.juhao.murexide.proto.friend.address_book_list_send
 import com.juhao.murexide.proto.friend.request_list
@@ -46,6 +51,15 @@ class FriendRepository(
     }
 
     suspend fun getAddressBook(token: String, md5: String = ""): Result<List<ContactGroup>> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val groups = OcMappers.contacts(OcApi.friends().friends)
+                    LocalCache.currentAccountId()?.let { cacheContacts(it, groups) }
+                    groups
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val requestProto = address_book_list_send(md5 = md5)
@@ -103,6 +117,18 @@ class FriendRepository(
     }
 
     suspend fun getRequests(token: String): Result<ContactRequestList> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val requests = OcApi.friendRequests().requests.map { it.toContactRequest() }
+                    ContactRequestList(
+                        requests = requests,
+                        total = requests.size,
+                        pending = requests.count { it.isPending }
+                    )
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val httpRequest = Request.Builder()
@@ -194,6 +220,14 @@ class FriendRepository(
         agree: Int,
         usesGroupAgreeInvite: Boolean
     ): Result<DeleteFriendResponse> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    OcApi.respondRequest(requestId.toLong(), agree == 1)
+                    DeleteFriendResponse(code = 1, msg = "")
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             val payload = json.encodeToString(
                 buildJsonObject {
@@ -241,6 +275,14 @@ class FriendRepository(
     }
 
     suspend fun apply(token: String, chatId: String, chatType: Int, remark: String = ""): Result<DeleteFriendResponse> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    OcApi.addFriend(chatId)
+                    DeleteFriendResponse(code = 1, msg = "")
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val params = buildJsonObject {
@@ -352,6 +394,14 @@ class FriendRepository(
     }
 
     suspend fun setNoNotify(token: String, chatId: String, muted: Boolean): Result<Boolean> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    OcApi.dialogSettings(chatId.toLongOrNull() ?: 0L, muted, folded = false)
+                    true
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val params = buildJsonObject {
@@ -376,4 +426,33 @@ class FriendRepository(
             }
         }
     }
+}
+
+/** OC 好友申请 → 通讯录申请项。 */
+private fun OcFriendRequest.toContactRequest(): ContactRequestItem {
+    val from = from_user
+    val name = from.nickname.ifBlank { from.username.ifBlank { from.uid_code } }
+    val avatar = from.avatar_url
+    return ContactRequestItem(
+        requestId = id.toInt(),
+        requesterName = name,
+        requesterAvatarUrl = avatar,
+        receiverName = "",
+        receiverAvatarUrl = "",
+        groupName = "",
+        groupAvatarUrl = "",
+        botName = "",
+        botAvatarUrl = "",
+        inviterId = "",
+        sourceType = 1,
+        targetType = 1,
+        targetId = from.user_id.toString(),
+        receiverId = "",
+        result = status,
+        processedAt = 0,
+        invitedAt = created_at,
+        invitedAtText = "",
+        processorName = "",
+        note = ""
+    )
 }

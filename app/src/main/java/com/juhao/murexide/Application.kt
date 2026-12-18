@@ -26,7 +26,11 @@ import com.juhao.murexide.datastore.AccountStorage
 import com.juhao.murexide.datastore.SettingsStorage
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.data.local.CacheSyncCoordinator
+import com.juhao.murexide.data.oc.OcStore
 import com.juhao.murexide.network.NetworkClient
+import com.juhao.murexide.network.oc.OcApi
+import com.juhao.murexide.network.oc.OcBackend
+import com.juhao.murexide.network.oc.OcSyncEngine
 import com.juhao.murexide.network.WebSocketManager
 import com.juhao.murexide.plugin.*
 import com.juhao.murexide.repository.ConversationRepository
@@ -102,7 +106,16 @@ class MyApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-    
+
+        // OC 开放网关后端：初始化本地缓存与实时同步引擎
+        OcStore.initialize(this)
+        OcSyncEngine.onDialogsChanged = {
+            val acc = accountStorage.getCurrentUserInfo()
+            if (acc != null && acc.token.isNotEmpty()) {
+                runCatching { conversationRepository.syncCachedConversations(acc.token, acc.id) }
+            }
+        }
+
         val plugins = applicationScope.async(Dispatchers.IO) { PluginLoader.load(this@MyApplication) }
         val startup = runBlocking { settingsStorage.getStartupSettings() }
         NetworkClient.customBaseUrl = startup.customBaseUrl
@@ -136,6 +149,7 @@ class MyApplication : Application(), ImageLoaderFactory {
             }
         }
         initWebSocket()
+        observeOcSyncEvents()
         registerActivityLifecycleCallbacks(activityLifecycleCallbacks)
         observePluginEvents()
         CacheSyncCoordinator(
@@ -256,6 +270,35 @@ class MyApplication : Application(), ImageLoaderFactory {
         }
     }
 
+    /**
+     * 把 OC 长轮询事件桥接到 WebSocketManager 的既有事件流，
+     * 这样 ChatViewModel / 插件 / 通知层的订阅代码完全不用改。
+     */
+    private fun observeOcSyncEvents() {
+        applicationScope.launch {
+            OcSyncEngine.events.collect { event ->
+                when (event) {
+                    is OcSyncEngine.Event.NewMessages -> {
+                        event.messages.forEach { WebSocketManager.getInstance().publishRemoteMessage(it) }
+                    }
+                    is OcSyncEngine.Event.ConversationChanged,
+                    is OcSyncEngine.Event.FriendRequest -> {
+                        WebSocketManager.getInstance().publishInvitation()
+                    }
+                    is OcSyncEngine.Event.ReadReceipt -> Unit
+                    is OcSyncEngine.Event.Connected -> WebSocketManager.getInstance().publishConnectionState(true)
+                    is OcSyncEngine.Event.Disconnected -> WebSocketManager.getInstance().publishConnectionState(false)
+                }
+            }
+        }
+        applicationScope.launch {
+            OcSyncEngine.connected.collect { connected ->
+                PluginSystem.wsConnected = connected
+                PluginDispatcher.dispatchAppEvent(this@MyApplication, if (connected) "ws.connected" else "ws.disconnected")
+            }
+        }
+    }
+
     private suspend fun loadAvatarBitmap(context: Context, avatarUrl: String?): Bitmap? {
         if (avatarUrl.isNullOrEmpty()) {
             return null
@@ -299,7 +342,12 @@ class MyApplication : Application(), ImageLoaderFactory {
                 PluginDispatcher.dispatchAppEvent(this@MyApplication, "network.online")
                 applicationScope.launch {
                     if (settingsStorage.getWsEnabled()) {
-                        WebSocketManager.getInstance().manualReconnect()
+                        if (OcBackend.enabled) {
+                            OcSyncEngine.disconnect()
+                            OcSyncEngine.connect()
+                        } else {
+                            WebSocketManager.getInstance().manualReconnect()
+                        }
                     }
                 }
             }
@@ -307,7 +355,8 @@ class MyApplication : Application(), ImageLoaderFactory {
             override fun onLost(network: Network) {
                 PluginSystem.setNetworkOnline(false)
                 PluginDispatcher.dispatchAppEvent(this@MyApplication, "network.offline")
-                WebSocketManager.getInstance().notifyNetworkLost()
+                if (OcBackend.enabled) OcSyncEngine.disconnect()
+                else WebSocketManager.getInstance().notifyNetworkLost()
             }
         })
     }
@@ -316,18 +365,29 @@ class MyApplication : Application(), ImageLoaderFactory {
         applicationScope.launch {
             accountStorage.currentAccountFlow.collect { account ->
                 LocalCache.setActiveAccount(account?.id)
-                if (account != null && account.token.isNotEmpty()) {
-                    if (settingsStorage.getWsEnabled()) {
-                        WebSocketManager.getInstance().connect(
-                            userId = account.id,
-                            token = account.token,
-                            deviceId = wsDeviceId
-                        )
+                if (OcBackend.enabled) {
+                    // OC 网关：token 与会话水位统一存于 OcStore，用长轮询接收实时事件
+                    val ocToken = OcStore.token.ifBlank { account?.token.orEmpty() }
+                    if (account != null && ocToken.isNotBlank() && settingsStorage.getWsEnabled()) {
+                        if (OcStore.token.isBlank()) OcStore.token = ocToken
+                        OcSyncEngine.connect()
+                    } else {
+                        OcSyncEngine.disconnect()
+                    }
+                } else {
+                    if (account != null && account.token.isNotEmpty()) {
+                        if (settingsStorage.getWsEnabled()) {
+                            WebSocketManager.getInstance().connect(
+                                userId = account.id,
+                                token = account.token,
+                                deviceId = wsDeviceId
+                            )
+                        } else {
+                            WebSocketManager.getInstance().disconnect()
+                        }
                     } else {
                         WebSocketManager.getInstance().disconnect()
                     }
-                } else {
-                    WebSocketManager.getInstance().disconnect()
                 }
             }
         }

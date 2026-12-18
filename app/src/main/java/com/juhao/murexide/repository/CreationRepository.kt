@@ -2,6 +2,8 @@ package com.juhao.murexide.repository
 
 import com.juhao.murexide.data.CreatedChat
 import com.juhao.murexide.network.NetworkClient
+import com.juhao.murexide.network.oc.OcApi
+import com.juhao.murexide.network.oc.OcBackend
 import com.juhao.murexide.proto.bot.create_bot
 import com.juhao.murexide.proto.bot.create_bot_send
 import com.juhao.murexide.proto.group.create_group
@@ -27,6 +29,14 @@ class CreationRepository {
 
     suspend fun createGroup(token: String, name: String, introduction: String, avatarUrl: String): Result<CreatedChat> =
         withContext(Dispatchers.IO) {
+            if (OcBackend.enabled) {
+                return@withContext runCatching {
+                    val r = OcApi.createGroup(name, emptyList())
+                    val chatId = r["chat"]?.let { it as? kotlinx.serialization.json.JsonObject }
+                        ?.get("chat_id") as? kotlinx.serialization.json.JsonPrimitive
+                    CreatedChat(chatId?.content ?: "", 2, name, avatarUrl)
+                }
+            }
             try {
                 val request = Request.Builder()
                     .url("${NetworkClient.BASE_URL}/v1/group/create-group")

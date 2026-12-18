@@ -3,6 +3,11 @@ package com.juhao.murexide.repository
 import com.juhao.murexide.data.*
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.network.NetworkClient
+import com.juhao.murexide.network.oc.OcApi
+import com.juhao.murexide.network.oc.OcBackend
+import com.juhao.murexide.network.oc.OcMappers
+import com.juhao.murexide.network.oc.OcMediaResolver
+import com.juhao.murexide.data.oc.OcStore
 import com.juhao.murexide.proto.Msg
 import com.juhao.murexide.proto.list_message
 import com.juhao.murexide.proto.list_message_send
@@ -210,6 +215,17 @@ class MessageRepository(
         msgId: String? = null,
         size: Int = 20
     ): Result<List<MessageItem>> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val cid = chatId.toLongOrNull() ?: return@runCatching emptyList()
+                    val anchor = msgId?.toLongOrNull() ?: 0L
+                    val dir = if (anchor > 0) "before" else "before"
+                    val result = OcApi.history(cid, anchor, dir, size)
+                    mapOcHistory(result.messages, result.users, chatType)
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val requestBody = list_message_send(
@@ -251,6 +267,32 @@ class MessageRepository(
         }
     }
     
+    /** OC 历史消息批量映射：先解析媒体到本地缓存，再转 MessageItem。 */
+    private suspend fun mapOcHistory(
+        msgs: List<com.juhao.murexide.network.oc.OcMessage>,
+        users: List<com.juhao.murexide.network.oc.OcPublicUser>,
+        chatType: Int
+    ): List<MessageItem> {
+        val token = OcStore.token
+        val mediaReqs = msgs.mapNotNull { m ->
+            m.media_id?.takeIf { it > 0 }?.let { id ->
+                OcMediaResolver.Req(
+                    chatId = m.chat_id,
+                    mediaId = id,
+                    kind = if (OcMappers.toAppContentType(m.type) == MessageItem.CONTENT_TYPE_IMAGE) "thumb" else "orig"
+                )
+            }
+        }
+        val resolved = OcMediaResolver.resolveBatch(token, mediaReqs)
+        val userMap = OcMappers.usersById(users)
+        val me = OcStore.currentUserId()
+        return msgs.map { m ->
+            OcMappers.message(m, userMap, me) { id, k ->
+                resolved[OcMediaResolver.cacheKey(id, k)]?.toURI()?.toString()
+            }.copy(chatType = chatType)
+        }
+    }
+
     suspend fun getMessagesAroundMsgId(
         token: String,
         chatId: String,
@@ -259,6 +301,15 @@ class MessageRepository(
         msgSeq: Long,
         msgCount: Int = 20
     ): Result<List<MessageItem>> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val cid = chatId.toLongOrNull() ?: return@runCatching emptyList()
+                    val result = OcApi.history(cid, anchorSeq = msgSeq, dir = "around", limit = msgCount)
+                    mapOcHistory(result.messages, result.users, chatType)
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val requestBody = list_message_by_mid_seq_send(
@@ -349,6 +400,16 @@ class MessageRepository(
         quoteMsgId: String? = null,
         commandId: Long? = null
     ): Result<String> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val cid = chatId.toLongOrNull() ?: throw IllegalArgumentException("非法会话 ID")
+                    val ocType = OcMappers.toOcContentType(contentType)
+                    val result = OcApi.send(cid, ocType, content.text)
+                    result.seq.toString().ifBlank { System.currentTimeMillis().toString() }
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val msgId = UUID.randomUUID().toString().replace("-", "")
@@ -446,6 +507,16 @@ class MessageRepository(
         contentType: Int,
         quoteMsgId: String? = null
     ): Result<Boolean> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val cid = chatId.toLongOrNull() ?: 0L
+                    val seq = msgId.toLongOrNull() ?: 0L
+                    OcApi.edit(cid, seq, content.text)
+                    true
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 // 构建 ProtoBuf 请求
@@ -544,6 +615,16 @@ class MessageRepository(
         chatId: String,
         chatType: Int
     ): Result<Boolean> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val cid = chatId.toLongOrNull() ?: 0L
+                    val seq = msgId.toLongOrNull() ?: 0L
+                    OcApi.recall(cid, seq)
+                    true
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val requestProto = createRecallMessageRequest(msgId, chatId, chatType)

@@ -3,6 +3,8 @@ package com.juhao.murexide.repository
 import com.juhao.murexide.data.*
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.network.NetworkClient
+import com.juhao.murexide.network.oc.OcApi
+import com.juhao.murexide.network.oc.OcBackend
 import com.juhao.murexide.proto.user.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +44,11 @@ class AuthRepository {
     }
 
     suspend fun login(email: String, password: String, deviceId: String): Result<String> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching { OcApi.login(email, password).token }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val loginRequest = LoginRequest(
@@ -206,6 +213,9 @@ class AuthRepository {
     }
 
     suspend fun logout(token: String, deviceId: String): Result<Unit> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) { runCatching { OcApi.logout() } }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val jsonBody = json.encodeToString(
@@ -335,6 +345,25 @@ class AuthRepository {
     }
 
     suspend fun getUserInfo(token: String): Result<UserInfo> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    // 兼容「Token 登录」：以传入 token 为准，确保网关与账号库一致
+                    if (token.isNotBlank()) com.juhao.murexide.data.oc.OcStore.token = token
+                    val u = OcApi.me()
+                    UserInfo(
+                        id = u.user_id.toString(),
+                        name = u.nickname.ifBlank { u.username },
+                        avatarUrl = u.avatar_url,
+                        phone = "",
+                        email = "",
+                        coin = u.reputation_score.toDouble(),
+                        isVip = false,
+                        invitationCode = u.uid_code
+                    )
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val request = Request.Builder()

@@ -14,6 +14,39 @@ git submodule update --init --recursive
 
 Android 构建环境需要 CMake 3.22.1 和 NDK 28.2.13676358。
 
+# OC 开放网关后端（oc.mcl0.cn）
+
+本分支在保留原云湖后端的同时，新增了一套对接 [旧聊 Next 开放网关](https://oc.mcl0.cn/api-docs) 的后端实现。
+核心聊天能力（登录/资料、好友、会话、消息、群成员、实时同步、媒体、朋友圈）改为走 `POST https://oc.mcl0.cn/open/api/rpc`，
+其余开放网关未放行的能力（社区、Bot 商店、表情包、网盘、群标签等）仍走原云湖后端。
+
+## 开关
+
+`network/oc/OcBackend.kt` 中的 `enabled` 控制是否启用 OC 后端（默认 `true`）。设为 `false` 可切回原云湖协议。
+
+## 新增代码结构
+
+| 文件 | 职责 |
+| --- | --- |
+| `network/oc/OcGateway.kt` | 统一 RPC 信封（token/calls/results）、批量合并（≤16）、错误码解析、429/`FLOOD_WAIT_N`/502 指数退避 |
+| `network/oc/OcApi.kt` | 文档 2~5 章方法的高层封装，强制携带 `since_ms` / `known` / `pts` / `since_ver` 增量参数 |
+| `network/oc/OcModels.kt` | 网关请求/响应 DTO、`ocmedia://` 引用解析 |
+| `network/oc/OcMappers.kt` | OC DTO → App 现有数据模型映射 |
+| `network/oc/OcMediaResolver.kt` | 媒体按 `(media_id, kind)` 永久落盘复用、in-flight 去重、`getUrls` 批量合并（≤20）、负缓存 |
+| `network/oc/OcSyncEngine.kt` | `sync.poll(timeout=25)` 长轮询 + pts 水位增量 + 退避，替代 WebSocket 实时通道 |
+| `data/oc/OcStore.kt` | 本地持久化（token/pts/since_ms/known 版本表/媒体文件） |
+
+## 遵循的缓存铁律
+
+1. 登录态、用户资料、会话、消息、群成员、朋友圈一律落盘复用，冷启动优先读本地。
+2. 图片/头像默认取 `thumb`，点击大图才取 `orig`，二进制按 `media_id:kind` 永久缓存。
+3. 同一资源 in-flight 去重，同屏媒体合并进一次 `getUrls`。
+4. 列表与消息全量拉取只做一次并记住水位，之后一律增量；实时用长轮询，无高频定时轮询。
+
+## 能力边界
+
+开放网关仅放行 31 个方法；注册/找回密码、改资料、删好友、群管理/禁言/踢人、红包拆分、消息搜索、主题市场、小程序商店、举报等在网关侧返回 `403`，客户端不做对应改造。
+
 # 声明
 此项目（Murexide）仅为个人兴趣开发, 只可用于学习和测试，请于下载后24小时内删除。 所用API皆从官方网站收集, 不提供任何破解内容。
 

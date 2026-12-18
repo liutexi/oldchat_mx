@@ -129,6 +129,22 @@ class WebSocketManager private constructor() {
         publishEvent(WsEvent.EditMessage(message))
     }
 
+    /** OC 长轮询收到新消息时，复用同一事件流驱动 UI，ViewModels 无需改动。 */
+    fun publishRemoteMessage(message: MessageItem) {
+        publishEvent(WsEvent.NewMessage(message))
+        _connectionState.value = true
+    }
+
+    /** OC 长轮询的连接状态映射。 */
+    fun publishConnectionState(connected: Boolean) {
+        _connectionState.value = connected
+    }
+
+    /** OC 收到好友申请/会话变更时，触发申请页刷新（与 WebSocket 的 invite_apply 等价）。 */
+    fun publishInvitation() {
+        _invitationFlow.tryEmit(Unit)
+    }
+
     fun publishLocalMessageRecalled(message: MessageItem, actor: RecallActor) {
         val recalled = message.copy(
             isRecalled = true,

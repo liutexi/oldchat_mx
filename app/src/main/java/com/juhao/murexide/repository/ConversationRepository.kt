@@ -3,6 +3,10 @@ package com.juhao.murexide.repository
 import com.juhao.murexide.data.*
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.network.NetworkClient
+import com.juhao.murexide.network.oc.OcApi
+import com.juhao.murexide.network.oc.OcBackend
+import com.juhao.murexide.network.oc.OcMappers
+import com.juhao.murexide.data.oc.OcStore
 import com.juhao.murexide.proto.conversation.ConversationListSend
 import com.juhao.murexide.proto.conversation.ConversationList
 import com.juhao.murexide.proto.list_message
@@ -63,6 +67,24 @@ class ConversationRepository {
     }
 
     private suspend fun fetchConversationList(token: String, md5: String): Result<ConversationSnapshot> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val result = OcApi.dialogs(forceFull = md5.isBlank())
+                    val users = OcMappers.usersById(OcApi.users(result.dialogs.mapNotNull {
+                        it.peer_user_id.takeIf { id -> id > 0 }
+                    }))
+                    val me = OcStore.currentUserId()
+                    val items = result.dialogs.map { OcMappers.conversation(it, users, me) }
+                        .sortedByDescending { it.timestampMs }
+                    ConversationSnapshot(
+                        items = items,
+                        md5 = result.server_ms.toString(),
+                        unchanged = md5.isNotBlank() && md5 == result.server_ms.toString() && items.isEmpty()
+                    )
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val requestProto = ConversationListSend(md5 = md5)
@@ -227,6 +249,17 @@ class ConversationRepository {
         chatId: String,
         chatType: Int
     ): Result<MessageItem?> {
+        if (OcBackend.enabled) {
+            return withContext(Dispatchers.IO) {
+                runCatching {
+                    val cid = chatId.toLongOrNull() ?: return@runCatching null
+                    val result = OcApi.history(cid, anchorSeq = 0L, dir = "before", limit = 1)
+                    val msg = result.messages.firstOrNull() ?: return@runCatching null
+                    val users = OcMappers.usersById(result.users)
+                    OcMappers.message(msg, users, OcStore.currentUserId()).copy(chatType = chatType)
+                }
+            }
+        }
         return withContext(Dispatchers.IO) {
             try {
                 val requestBody = list_message_send(
@@ -270,6 +303,13 @@ class ConversationRepository {
 
     suspend fun dismissNotification(token: String, chatId: String): Result<Unit> =
         withContext(Dispatchers.IO) {
+            if (OcBackend.enabled) {
+                return@withContext runCatching {
+                    val cid = chatId.toLongOrNull() ?: 0L
+                    val dlg = OcApi.dialogs().dialogs.firstOrNull { it.chat_id == cid }
+                    OcApi.read(cid, dlg?.top_seq ?: 0L)
+                }
+            }
             try {
                 val body = json.encodeToString(buildJsonObject { put("chatId", chatId) })
                     .toRequestBody("application/json".toMediaType())
