@@ -38,33 +38,6 @@ fun AccountControl(
 
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showGetTokenDialog by remember { mutableStateOf(false) }
-    var showOnlineDevicesDialog by remember { mutableStateOf(false) }
-
-    if (showOnlineDevicesDialog) {
-        OnlineDevicesDialog(onDismiss = { showOnlineDevicesDialog = false })
-    }
-    var securityAction by remember { mutableStateOf<AccountSecurityAction?>(null) }
-
-    securityAction?.let { action ->
-        key(action) {
-            AccountSecurityDialog(
-                action = action,
-                currentEmail = currentUserInfo?.email.orEmpty(),
-                onDismiss = { securityAction = null },
-                onSuccess = { value ->
-                    currentUserInfo?.let { info ->
-                        onUserInfoChanged(
-                            when (action) {
-                                AccountSecurityAction.Email, AccountSecurityAction.BindEmail -> info.copy(email = value)
-                                AccountSecurityAction.Phone -> info.copy(phone = value)
-                                AccountSecurityAction.Password -> info
-                            }
-                        )
-                    }
-                }
-            )
-        }
-    }
 
     val clipboardManager = LocalClipboard.current
     val accountStorage = remember(context.applicationContext) {
@@ -129,19 +102,11 @@ fun AccountControl(
         )
     }
 
-    val securityActions = AccountSecurityAction.entries.filter { action ->
-        when (action) {
-            AccountSecurityAction.BindEmail -> currentUserInfo?.email?.isBlank() == true
-            AccountSecurityAction.Email -> currentUserInfo?.email?.isNotBlank() == true
-            else -> true
-        }
-    }
     val allIds = buildList {
         if (currentAccount != null) addAll(listOf("header_current_account", "current_account"))
         add("header_account")
         add("account_switch")
-        addAll(securityActions.map { it.id })
-        addAll(listOf("account_devices", "account_token", "account_logout"))
+        addAll(listOf("account_token", "account_logout"))
     }
     val listState = rememberLazyListState()
     LaunchedEffect(highlightId, allIds) {
@@ -197,43 +162,6 @@ fun AccountControl(
                 onClick = {
                     context.startActivity(Intent(context, SwitchAccountActivity::class.java))
                 }
-            )
-        }
-        securityActions.forEach { action ->
-            item(key = action.id) {
-                SettingsItem(
-                    icon = if (action == AccountSecurityAction.Password) AppIcons.Lock else AppIcons.Edit,
-                    title = action.title,
-                    subtitle = when (action) {
-                        AccountSecurityAction.Email -> currentUserInfo?.email
-                        AccountSecurityAction.Phone -> currentUserInfo?.phone?.ifBlank { "未绑定手机号" }
-                        else -> null
-                    },
-                    isTop = false,
-                    isBottom = false,
-                    id = action.id,
-                    highlightId = highlightId,
-                    onClick = {
-                        when {
-                            action == AccountSecurityAction.Password && currentUserInfo == null ->
-                                Toast.makeText(context, "暂未获取账号信息，请稍后重试", Toast.LENGTH_SHORT).show()
-                            action == AccountSecurityAction.Password && currentUserInfo?.email?.isBlank() == true ->
-                                Toast.makeText(context, "请先绑定邮箱后再修改密码", Toast.LENGTH_SHORT).show()
-                            else -> securityAction = action
-                        }
-                    }
-                )
-            }
-        }
-        item(key = "account_devices") {
-            SettingsItem(
-                icon = AppIcons.LaptopChromebook,
-                title = "在线设备",
-                isTop = false,
-                isBottom = false,
-                id = "account_devices",
-                highlightId = highlightId,
-                onClick = { showOnlineDevicesDialog = true }
             )
         }
         item {

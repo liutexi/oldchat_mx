@@ -29,7 +29,6 @@ import com.juhao.murexide.data.local.CacheSyncCoordinator
 import com.juhao.murexide.data.oc.OcStore
 import com.juhao.murexide.network.NetworkClient
 import com.juhao.murexide.network.oc.OcApi
-import com.juhao.murexide.network.oc.OcBackend
 import com.juhao.murexide.network.oc.OcSyncEngine
 import com.juhao.murexide.network.WebSocketManager
 import com.juhao.murexide.plugin.*
@@ -342,12 +341,8 @@ class MyApplication : Application(), ImageLoaderFactory {
                 PluginDispatcher.dispatchAppEvent(this@MyApplication, "network.online")
                 applicationScope.launch {
                     if (settingsStorage.getWsEnabled()) {
-                        if (OcBackend.enabled) {
-                            OcSyncEngine.disconnect()
-                            OcSyncEngine.connect()
-                        } else {
-                            WebSocketManager.getInstance().manualReconnect()
-                        }
+                        OcSyncEngine.disconnect()
+                        OcSyncEngine.connect()
                     }
                 }
             }
@@ -355,8 +350,7 @@ class MyApplication : Application(), ImageLoaderFactory {
             override fun onLost(network: Network) {
                 PluginSystem.setNetworkOnline(false)
                 PluginDispatcher.dispatchAppEvent(this@MyApplication, "network.offline")
-                if (OcBackend.enabled) OcSyncEngine.disconnect()
-                else WebSocketManager.getInstance().notifyNetworkLost()
+                OcSyncEngine.disconnect()
             }
         })
     }
@@ -365,29 +359,13 @@ class MyApplication : Application(), ImageLoaderFactory {
         applicationScope.launch {
             accountStorage.currentAccountFlow.collect { account ->
                 LocalCache.setActiveAccount(account?.id)
-                if (OcBackend.enabled) {
-                    // OC 网关：token 与会话水位统一存于 OcStore，用长轮询接收实时事件
-                    val ocToken = OcStore.token.ifBlank { account?.token.orEmpty() }
-                    if (account != null && ocToken.isNotBlank() && settingsStorage.getWsEnabled()) {
-                        if (OcStore.token.isBlank()) OcStore.token = ocToken
-                        OcSyncEngine.connect()
-                    } else {
-                        OcSyncEngine.disconnect()
-                    }
+                // 旧聊第三版：token 与会话水位统一存于 OcStore，用长轮询接收实时事件
+                val ocToken = OcStore.token.ifBlank { account?.token.orEmpty() }
+                if (account != null && ocToken.isNotBlank() && settingsStorage.getWsEnabled()) {
+                    if (OcStore.token.isBlank()) OcStore.token = ocToken
+                    OcSyncEngine.connect()
                 } else {
-                    if (account != null && account.token.isNotEmpty()) {
-                        if (settingsStorage.getWsEnabled()) {
-                            WebSocketManager.getInstance().connect(
-                                userId = account.id,
-                                token = account.token,
-                                deviceId = wsDeviceId
-                            )
-                        } else {
-                            WebSocketManager.getInstance().disconnect()
-                        }
-                    } else {
-                        WebSocketManager.getInstance().disconnect()
-                    }
+                    OcSyncEngine.disconnect()
                 }
             }
         }

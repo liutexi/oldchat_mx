@@ -4,7 +4,6 @@ import com.juhao.murexide.data.*
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.network.NetworkClient
 import com.juhao.murexide.network.oc.OcApi
-import com.juhao.murexide.network.oc.OcBackend
 import com.juhao.murexide.network.oc.OcMappers
 import com.juhao.murexide.data.oc.OcStore
 import com.juhao.murexide.proto.conversation.ConversationListSend
@@ -67,77 +66,20 @@ class ConversationRepository {
     }
 
     private suspend fun fetchConversationList(token: String, md5: String): Result<ConversationSnapshot> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) {
-                runCatching {
-                    val result = OcApi.dialogs(forceFull = md5.isBlank())
-                    val users = OcMappers.usersById(OcApi.users(result.dialogs.mapNotNull {
-                        it.peer_user_id.takeIf { id -> id > 0 }
-                    }))
-                    val me = OcStore.currentUserId()
-                    val items = result.dialogs.map { OcMappers.conversation(it, users, me) }
-                        .sortedByDescending { it.timestampMs }
-                    ConversationSnapshot(
-                        items = items,
-                        md5 = result.server_ms.toString(),
-                        unchanged = md5.isNotBlank() && md5 == result.server_ms.toString() && items.isEmpty()
-                    )
-                }
-            }
-        }
         return withContext(Dispatchers.IO) {
-            try {
-                val requestProto = ConversationListSend(md5 = md5)
-                val requestBody = requestProto.encode().toRequestBody("application/octet-stream".toMediaType())
-
-                val httpRequest = Request.Builder()
-                    .url("$baseUrl/v1/conversation/list")
-                    .post(requestBody)
-                    .header("token", token)
-                    .build()
-
-                client.newCall(httpRequest).execute().use { response ->
-                    if (response.isSuccessful) {
-                        val responseBody = response.body.bytes()
-                        val conversationList = ConversationList.ADAPTER.decode(responseBody)
-
-                        if (conversationList.status?.code == 1) {
-                            val items = conversationList.data_.map { conversationData ->
-                                ConversationItem(
-                                    chatId = conversationData.chat_id,
-                                    chatType = conversationData.chat_type.toInt(),
-                                    name = conversationData.name,
-                                    remark = conversationData.remark.takeIf { it.isNotEmpty() },
-                                    chatContent = conversationData.chat_content.takeIf { it.isNotEmpty() } ?: "[消息]",
-                                    timestampMs = conversationData.timestamp_ms,
-                                    sendTimestamp = conversationData.send_timestamp
-                                        .takeIf { it > 0 }
-                                        ?: conversationData.timestamp_ms,
-                                    unreadMessage = conversationData.unread_message.toInt(),
-                                    at = conversationData.at.toInt(),
-                                    avatarUrl = conversationData.avatar_url,
-                                    doNotDisturb = conversationData.do_not_disturb.toInt(),
-                                    certificationLevel = conversationData.certification_level.toInt()
-                                )
-                            }
-
-                            Result.success(
-                                ConversationSnapshot(
-                                    items = items,
-                                    md5 = conversationList.md5,
-                                    unchanged = md5.isNotBlank() &&
-                                        conversationList.md5 == md5 && items.isEmpty()
-                                )
-                            )
-                        } else {
-                            Result.failure(Exception(conversationList.status?.msg ?: "请求失败"))
-                        }
-                    } else {
-                        Result.failure(Exception("HTTP error: ${response.code}"))
-                    }
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
+            runCatching {
+                val result = OcApi.dialogs(forceFull = md5.isBlank())
+                val users = OcMappers.usersById(OcApi.users(result.dialogs.mapNotNull {
+                    it.peer_user_id.takeIf { id -> id > 0 }
+                }))
+                val me = OcStore.currentUserId()
+                val items = result.dialogs.map { OcMappers.conversation(it, users, me) }
+                    .sortedByDescending { it.timestampMs }
+                ConversationSnapshot(
+                    items = items,
+                    md5 = result.server_ms.toString(),
+                    unchanged = md5.isNotBlank() && md5 == result.server_ms.toString() && items.isEmpty()
+                )
             }
         }
     }
@@ -249,83 +191,23 @@ class ConversationRepository {
         chatId: String,
         chatType: Int
     ): Result<MessageItem?> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) {
-                runCatching {
-                    val cid = chatId.toLongOrNull() ?: return@runCatching null
-                    val result = OcApi.history(cid, anchorSeq = 0L, dir = "before", limit = 1)
-                    val msg = result.messages.firstOrNull() ?: return@runCatching null
-                    val users = OcMappers.usersById(result.users)
-                    OcMappers.message(msg, users, OcStore.currentUserId()).copy(chatType = chatType)
-                }
-            }
-        }
         return withContext(Dispatchers.IO) {
-            try {
-                val requestBody = list_message_send(
-                    msg_count = 1,
-                    msg_id = "",
-                    chat_type = chatType.toLong(),
-                    chat_id = chatId
-                ).encode().toRequestBody("application/octet-stream".toMediaType())
-
-                val httpRequest = Request.Builder()
-                    .url("$baseUrl/v1/msg/list-message")
-                    .post(requestBody)
-                    .header("token", token)
-                    .build()
-
-                client.newCall(httpRequest).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        return@use Result.failure(
-                            Exception("HTTP error: ${response.code}")
-                        )
-                    }
-
-                    val messageList = list_message.ADAPTER.decode(response.body.bytes())
-                    if (messageList.status?.code != 1) {
-                        return@use Result.failure(
-                            Exception(messageList.status?.msg ?: "获取消息预览失败")
-                        )
-                    }
-
-                    Result.success(
-                        messageList.msg
-                            .firstOrNull()
-                            ?.toMessageItem(chatId = chatId, chatType = chatType)
-                    )
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
+            runCatching {
+                val cid = chatId.toLongOrNull() ?: return@runCatching null
+                val result = OcApi.history(cid, anchorSeq = 0L, dir = "before", limit = 1)
+                val msg = result.messages.firstOrNull() ?: return@runCatching null
+                val users = OcMappers.usersById(result.users)
+                OcMappers.message(msg, users, OcStore.currentUserId()).copy(chatType = chatType)
             }
         }
     }
 
     suspend fun dismissNotification(token: String, chatId: String): Result<Unit> =
         withContext(Dispatchers.IO) {
-            if (OcBackend.enabled) {
-                return@withContext runCatching {
-                    val cid = chatId.toLongOrNull() ?: 0L
-                    val dlg = OcApi.dialogs().dialogs.firstOrNull { it.chat_id == cid }
-                    OcApi.read(cid, dlg?.top_seq ?: 0L)
-                }
-            }
-            try {
-                val body = json.encodeToString(buildJsonObject { put("chatId", chatId) })
-                    .toRequestBody("application/json".toMediaType())
-                val request = Request.Builder()
-                    .url("$baseUrl/v1/conversation/dismiss-notification")
-                    .post(body)
-                    .header("token", token)
-                    .build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@use Result.failure(Exception("HTTP error: ${response.code}"))
-                    val status = json.decodeFromString<DismissNotificationResponse>(response.body.string())
-                    if (status.code == 1) Result.success(Unit)
-                    else Result.failure(Exception(status.msg.ifBlank { "设为已读失败" }))
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
+            return@withContext runCatching {
+                val cid = chatId.toLongOrNull() ?: 0L
+                val dlg = OcApi.dialogs().dialogs.firstOrNull { it.chat_id == cid }
+                OcApi.read(cid, dlg?.top_seq ?: 0L)
             }
         }
 }

@@ -91,7 +91,6 @@ import com.juhao.murexide.data.resolveStickerMessageUrl
 import com.juhao.murexide.repository.ConversationDetailRepository
 import com.juhao.murexide.ui.conversationdetail.ConversationDetailActivity
 import com.juhao.murexide.ui.sticker.*
-import com.juhao.murexide.ui.chatsearch.ChatSearchActivity
 import com.juhao.murexide.ui.theme.UiState
 import com.juhao.murexide.utils.NotificationHelper
 import com.juhao.murexide.utils.formatTimestamp
@@ -1222,35 +1221,6 @@ fun ChatScreen(
                                                 )
                                             }
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text("搜索聊天记录") },
-                                            leadingIcon = { Icon(AppIcons.Search, null) },
-                                            onClick = {
-                                                showMoreMenu = false
-                                                ChatSearchActivity.start(
-                                                    context = context,
-                                                    chatId = chatId,
-                                                    chatType = chatType,
-                                                    chatName = chatName
-                                                )
-                                            }
-                                        )
-                                        if (chatType == 2) {
-                                            DropdownMenuItem(
-                                                text = { Text("我的群名称") },
-                                                onClick = {
-                                                    showMoreMenu = false
-                                                    showEditNickNameDialog = true
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        AppIcons.DriveFileRenameOutline,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(24.dp)
-                                                    )
-                                                }
-                                            )
-                                        }
                                         DropdownMenuItem(
                                             text = { Text("会话详情") },
                                             onClick = {

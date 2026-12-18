@@ -4,7 +4,6 @@ import com.juhao.murexide.data.*
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.network.NetworkClient
 import com.juhao.murexide.network.oc.OcApi
-import com.juhao.murexide.network.oc.OcBackend
 import com.juhao.murexide.network.oc.OcMappers
 import com.juhao.murexide.network.oc.OcMediaResolver
 import com.juhao.murexide.data.oc.OcStore
@@ -215,54 +214,13 @@ class MessageRepository(
         msgId: String? = null,
         size: Int = 20
     ): Result<List<MessageItem>> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) {
-                runCatching {
-                    val cid = chatId.toLongOrNull() ?: return@runCatching emptyList()
-                    val anchor = msgId?.toLongOrNull() ?: 0L
-                    val dir = if (anchor > 0) "before" else "before"
-                    val result = OcApi.history(cid, anchor, dir, size)
-                    mapOcHistory(result.messages, result.users, chatType)
-                }
-            }
-        }
         return withContext(Dispatchers.IO) {
-            try {
-                val requestBody = list_message_send(
-                    msg_count = size.toLong(),
-                    msg_id = msgId ?: "",
-                    chat_type = chatType.toLong(),
-                    chat_id = chatId
-                ).encode().toRequestBody("application/octet-stream".toMediaType())
-
-                val httpRequest = Request.Builder()
-                    .url("$baseUrl/v1/msg/list-message")
-                    .post(requestBody)
-                    .header("token", token)
-                    .build()
-
-                client.newCall(httpRequest).execute().use { response ->
-                    if (response.isSuccessful) {
-                        val responseBody = response.body.bytes()
-                        val messageList = list_message.ADAPTER.decode(responseBody)
-
-                        if (messageList.status?.code == 1) {
-                            val messages = messageList.msg.map { msg ->
-                                msg.toMessageItem(chatId = chatId, chatType = chatType)
-                            }
-                            LocalCache.currentAccountId()?.let { accountId ->
-                                LocalCache.cacheMessages(accountId, messages)
-                            }
-                            Result.success(messages)
-                        } else {
-                            Result.failure(Exception(messageList.status?.msg ?: "获取消息失败"))
-                        }
-                    } else {
-                        Result.failure(Exception("HTTP error: ${response.code}"))
-                    }
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
+            runCatching {
+                val cid = chatId.toLongOrNull() ?: return@runCatching emptyList()
+                val anchor = msgId?.toLongOrNull() ?: 0L
+                val dir = if (anchor > 0) "before" else "before"
+                val result = OcApi.history(cid, anchor, dir, size)
+                mapOcHistory(result.messages, result.users, chatType)
             }
         }
     }
@@ -301,53 +259,11 @@ class MessageRepository(
         msgSeq: Long,
         msgCount: Int = 20
     ): Result<List<MessageItem>> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) {
-                runCatching {
-                    val cid = chatId.toLongOrNull() ?: return@runCatching emptyList()
-                    val result = OcApi.history(cid, anchorSeq = msgSeq, dir = "around", limit = msgCount)
-                    mapOcHistory(result.messages, result.users, chatType)
-                }
-            }
-        }
         return withContext(Dispatchers.IO) {
-            try {
-                val requestBody = list_message_by_mid_seq_send(
-                    msg_seq = msgSeq,
-                    chat_type = chatType.toLong(),
-                    chat_id = chatId,
-                    unknown = 0L,
-                    msg_count = msgCount.toLong(),
-                    msg_id = msgId
-                ).encode().toRequestBody("application/octet-stream".toMediaType())
-    
-                val httpRequest = Request.Builder()
-                    .url("$baseUrl/v1/msg/list-message-by-mid-seq")
-                    .post(requestBody)
-                    .header("token", token)
-                    .build()
-    
-                client.newCall(httpRequest).execute().use { response ->
-                    if (response.isSuccessful) {
-                        val responseBody = response.body.bytes()
-                        val messageList = list_message_by_mid_seq.ADAPTER.decode(responseBody)
-                        if (messageList.status?.code == 1) {
-                            val messages = messageList.msg.map { msg ->
-                                msg.toMessageItem(chatId = chatId, chatType = chatType)
-                            }
-                            LocalCache.currentAccountId()?.let { accountId ->
-                                LocalCache.cacheMessages(accountId, messages)
-                            }
-                            Result.success(messages)
-                        } else {
-                            Result.failure(Exception(messageList.status?.msg ?: "获取消息失败"))
-                        }
-                    } else {
-                        Result.failure(Exception("HTTP error: ${response.code}"))
-                    }
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
+            runCatching {
+                val cid = chatId.toLongOrNull() ?: return@runCatching emptyList()
+                val result = OcApi.history(cid, anchorSeq = msgSeq, dir = "around", limit = msgCount)
+                mapOcHistory(result.messages, result.users, chatType)
             }
         }
     }
@@ -400,55 +316,12 @@ class MessageRepository(
         quoteMsgId: String? = null,
         commandId: Long? = null
     ): Result<String> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) {
-                runCatching {
-                    val cid = chatId.toLongOrNull() ?: throw IllegalArgumentException("非法会话 ID")
-                    val ocType = OcMappers.toOcContentType(contentType)
-                    val result = OcApi.send(cid, ocType, content.text)
-                    result.seq.toString().ifBlank { System.currentTimeMillis().toString() }
-                }
-            }
-        }
         return withContext(Dispatchers.IO) {
-            try {
-                val msgId = UUID.randomUUID().toString().replace("-", "")
-
-                val requestProto = createSendMessageRequest(
-                    msgId = msgId,
-                    chatId = chatId,
-                    chatType = chatType,
-                    content = content,
-                    contentType = contentType,
-                    quoteMsgId = quoteMsgId,
-                    commandId = commandId
-                )
-                val requestBody = requestProto.encode().toRequestBody("application/octet-stream".toMediaType())
-
-                val httpRequest = Request.Builder()
-                    .url("$baseUrl/v1/msg/send-message")
-                    .post(requestBody)
-                    .header("token", token)
-                    .build()
-
-                client.newCall(httpRequest).executeCancellable { response ->
-                    if (response.isSuccessful) {
-                        val responseBody = response.body.bytes()
-                        val sendResult = send_message.ADAPTER.decode(responseBody)
-
-                        if (sendResult.status?.code == 1) {
-                            Result.success(msgId)
-                        } else {
-                            Result.failure(Exception(sendResult.status?.msg ?: "发送失败"))
-                        }
-                    } else {
-                        Result.failure(Exception("HTTP error: ${response.code}"))
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(e)
+            runCatching {
+                val cid = chatId.toLongOrNull() ?: throw IllegalArgumentException("非法会话 ID")
+                val ocType = OcMappers.toOcContentType(contentType)
+                val result = OcApi.send(cid, ocType, content.text)
+                result.seq.toString().ifBlank { System.currentTimeMillis().toString() }
             }
         }
     }
@@ -507,58 +380,12 @@ class MessageRepository(
         contentType: Int,
         quoteMsgId: String? = null
     ): Result<Boolean> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) {
-                runCatching {
-                    val cid = chatId.toLongOrNull() ?: 0L
-                    val seq = msgId.toLongOrNull() ?: 0L
-                    OcApi.edit(cid, seq, content.text)
-                    true
-                }
-            }
-        }
         return withContext(Dispatchers.IO) {
-            try {
-                // 构建 ProtoBuf 请求
-                val contentProto = edit_message_send.Content(
-                    text = content.text.takeIf { it.isNotEmpty() } ?: "",
-                    quote_msg_text = content.quoteMsgText ?: ""
-                )
-
-                val requestProto = edit_message_send(
-                    msg_id = msgId,
-                    chat_id = chatId,
-                    chat_type = chatType,
-                    content = contentProto,
-                    content_type = contentType.toLong(),
-                    quote_msg_id = quoteMsgId ?: ""
-                )
-                val requestBody = requestProto.encode().toRequestBody("application/octet-stream".toMediaType())
-
-                val httpRequest = Request.Builder()
-                    .url("$baseUrl/v1/msg/edit-message")
-                    .post(requestBody)
-                    .header("token", token)
-                    .build()
-
-                client.newCall(httpRequest).executeCancellable { response ->
-                    if (response.isSuccessful) {
-                        val responseBody = response.body.bytes()
-                        val editResult = edit_message.ADAPTER.decode(responseBody)
-
-                        if (editResult.status?.code == 1) {
-                            Result.success(true)
-                        } else {
-                            Result.failure(Exception(editResult.status?.msg ?: "编辑失败"))
-                        }
-                    } else {
-                        Result.failure(Exception("HTTP error: ${response.code}"))
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(e)
+            runCatching {
+                val cid = chatId.toLongOrNull() ?: 0L
+                val seq = msgId.toLongOrNull() ?: 0L
+                OcApi.edit(cid, seq, content.text)
+                true
             }
         }
     }
@@ -615,43 +442,12 @@ class MessageRepository(
         chatId: String,
         chatType: Int
     ): Result<Boolean> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) {
-                runCatching {
-                    val cid = chatId.toLongOrNull() ?: 0L
-                    val seq = msgId.toLongOrNull() ?: 0L
-                    OcApi.recall(cid, seq)
-                    true
-                }
-            }
-        }
         return withContext(Dispatchers.IO) {
-            try {
-                val requestProto = createRecallMessageRequest(msgId, chatId, chatType)
-                val requestBody = requestProto.encode().toRequestBody("application/octet-stream".toMediaType())
-
-                val httpRequest = Request.Builder()
-                    .url("$baseUrl/v1/msg/recall-msg")
-                    .post(requestBody)
-                    .header("token", token)
-                    .build()
-
-                client.newCall(httpRequest).execute().use { response ->
-                    if (response.isSuccessful) {
-                        val responseBody = response.body.bytes()
-                        val recallResult = recall_msg.ADAPTER.decode(responseBody)
-
-                        if (recallResult.status?.code == 1) {
-                            Result.success(true)
-                        } else {
-                            Result.failure(Exception(recallResult.status?.msg ?: "撤回失败"))
-                        }
-                    } else {
-                        Result.failure(Exception("HTTP error: ${response.code}"))
-                    }
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
+            runCatching {
+                val cid = chatId.toLongOrNull() ?: 0L
+                val seq = msgId.toLongOrNull() ?: 0L
+                OcApi.recall(cid, seq)
+                true
             }
         }
     }

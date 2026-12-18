@@ -83,8 +83,6 @@ import com.juhao.murexide.ui.chat.ChatViewModel
 import com.juhao.murexide.ui.components.UnreadCountBadge
 import com.juhao.murexide.ui.components.Avatar
 import com.juhao.murexide.ui.components.AccountQuickSwitchMenu
-import com.juhao.murexide.ui.community.CommunityScreen
-import com.juhao.murexide.ui.discover.DiscoverScreen
 import com.juhao.murexide.ui.settings.SettingsActivity
 import androidx.compose.foundation.combinedClickable
 import dev.chrisbanes.haze.HazeState
@@ -112,8 +110,6 @@ private data class NavItem(
 private val navItems = listOf(
     NavItem("conversations", "消息", AppIcons.ChatBubble, AppFilledIcons.ChatBubble),
     NavItem("contacts", "通讯录", AppIcons.Contacts, AppFilledIcons.Contacts),
-    NavItem("community", "社区", AppIcons.Forum, AppFilledIcons.Forum),
-    NavItem("discover", "发现", AppIcons.Explore, AppFilledIcons.Explore),
     NavItem("mine", "我的", AppIcons.Person, AppFilledIcons.Person),
 )
 
@@ -935,21 +931,6 @@ fun MainScreen(account: UserAccount) {
                                     chatAvatar = contact.avatarUrl
                                 )
                             }
-                        )
-                    }
-
-                    composable("community") {
-                        CommunityScreen(
-                            token = token,
-                            innerPadding = pagePadding,
-                            bigScreenMode = isBigScreen && bigScreenEnabled
-                        )
-                    }
-
-                    composable("discover") {
-                        DiscoverScreen(
-                            token = token,
-                            innerPadding = pagePadding
                         )
                     }
 

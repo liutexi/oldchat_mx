@@ -4,7 +4,6 @@ import com.juhao.murexide.data.*
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.network.NetworkClient
 import com.juhao.murexide.network.oc.OcApi
-import com.juhao.murexide.network.oc.OcBackend
 import com.juhao.murexide.proto.user.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,47 +43,8 @@ class AuthRepository {
     }
 
     suspend fun login(email: String, password: String, deviceId: String): Result<String> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) {
-                runCatching { OcApi.login(email, password).token }
-            }
-        }
         return withContext(Dispatchers.IO) {
-            try {
-                val loginRequest = LoginRequest(
-                    email = email,
-                    password = password,
-                    deviceId = deviceId,
-                    platform = "android"
-                )
-                
-                val jsonBody = json.encodeToString(LoginRequest.serializer(), loginRequest)
-                val requestBody = jsonBody.toRequestBody("application/json".toMediaType())
-                
-                val request = Request.Builder()
-                    .url("$baseUrl/v1/user/email-login")
-                    .post(requestBody)
-                    .build()
-                
-                client.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) {
-                        val responseBody = response.body.string()
-                        val loginResponse = json.decodeFromString(LoginResponse.serializer(),
-                            responseBody
-                        )
-                        
-                        if (loginResponse.code == 1 && loginResponse.data != null) {
-                            Result.success(loginResponse.data.token)
-                        } else {
-                            Result.failure(Exception(loginResponse.msg))
-                        }
-                    } else {
-                        Result.failure(Exception("HTTP error: ${response.code}"))
-                    }
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
+            runCatching { OcApi.login(email, password).token }
         }
     }
 
@@ -213,42 +173,7 @@ class AuthRepository {
     }
 
     suspend fun logout(token: String, deviceId: String): Result<Unit> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) { runCatching { OcApi.logout() } }
-        }
-        return withContext(Dispatchers.IO) {
-            try {
-                val jsonBody = json.encodeToString(
-                    LogoutRequest.serializer(),
-                    LogoutRequest(deviceId)
-                )
-                val request = Request.Builder()
-                    .url("$baseUrl/v1/user/logout")
-                    .post(jsonBody.toRequestBody("application/json".toMediaType()))
-                    .header("token", token)
-                    .build()
-
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        return@use Result.failure(httpError(response, "退出登录失败"))
-                    }
-
-                    val logoutResponse = json.decodeFromString(
-                        BaseResponse.serializer(),
-                        response.body.string()
-                    )
-                    if (logoutResponse.code == 1) {
-                        Result.success(Unit)
-                    } else {
-                        Result.failure(
-                            Exception(logoutResponse.msg.ifBlank { "退出登录失败" })
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-        }
+        return withContext(Dispatchers.IO) { runCatching { OcApi.logout() } }
     }
 
     private suspend fun postAccountAction(
@@ -345,69 +270,21 @@ class AuthRepository {
     }
 
     suspend fun getUserInfo(token: String): Result<UserInfo> {
-        if (OcBackend.enabled) {
-            return withContext(Dispatchers.IO) {
-                runCatching {
-                    // 兼容「Token 登录」：以传入 token 为准，确保网关与账号库一致
-                    if (token.isNotBlank()) com.juhao.murexide.data.oc.OcStore.token = token
-                    val u = OcApi.me()
-                    UserInfo(
-                        id = u.user_id.toString(),
-                        name = u.nickname.ifBlank { u.username },
-                        avatarUrl = u.avatar_url,
-                        phone = "",
-                        email = "",
-                        coin = u.reputation_score.toDouble(),
-                        isVip = false,
-                        invitationCode = u.uid_code
-                    )
-                }
-            }
-        }
         return withContext(Dispatchers.IO) {
-            try {
-                val request = Request.Builder()
-                    .url("$baseUrl/v1/user/info")
-                    .get()
-                    .header("token", token)
-                    .build()
-                
-                client.newCall(request).execute().use { response ->
-                    if (response.isSuccessful) {
-                        val responseBody = response.body.bytes()
-                        val userInfo = info.ADAPTER.decode(responseBody)
-                        
-                        if (userInfo.status?.code == 1 && userInfo.data_ != null) {
-                            val data = userInfo.data_
-                            val mapped = UserInfo(
-                                    id = data.id,
-                                    name = data.name,
-                                    avatarUrl = data.avatar_url,
-                                    phone = data.phone,
-                                    email = data.email,
-                                    coin = data.coin,
-                                    isVip = data.is_vip == 1,
-                                    invitationCode = data.invitation_code
-                                )
-                            LocalCache.currentAccountId()?.let { accountId ->
-                                LocalCache.putPayload(
-                                    accountId = accountId,
-                                    kind = LocalCache.KIND_PROFILE,
-                                    scope = "info",
-                                    payload = json.encodeToString(UserInfo.serializer(), mapped),
-                                    ttlMs = 15 * 60_000L
-                                )
-                            }
-                            Result.success(mapped)
-                        } else {
-                            Result.failure(Exception(userInfo.status?.msg ?: "获取用户信息失败"))
-                        }
-                    } else {
-                        Result.failure(Exception("HTTP error: ${response.code}"))
-                    }
-                }
-            } catch (e: Exception) {
-                Result.failure(e)
+            runCatching {
+                // 兼容「Token 登录」：以传入 token 为准，确保网关与账号库一致
+                if (token.isNotBlank()) com.juhao.murexide.data.oc.OcStore.token = token
+                val u = OcApi.me()
+                UserInfo(
+                    id = u.user_id.toString(),
+                    name = u.nickname.ifBlank { u.username },
+                    avatarUrl = u.avatar_url,
+                    phone = "",
+                    email = "",
+                    coin = u.reputation_score.toDouble(),
+                    isVip = false,
+                    invitationCode = u.uid_code
+                )
             }
         }
     }

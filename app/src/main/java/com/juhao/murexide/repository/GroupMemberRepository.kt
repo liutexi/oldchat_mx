@@ -4,7 +4,6 @@ import com.juhao.murexide.data.GroupMember
 import com.juhao.murexide.data.local.LocalCache
 import com.juhao.murexide.network.NetworkClient
 import com.juhao.murexide.network.oc.OcApi
-import com.juhao.murexide.network.oc.OcBackend
 import com.juhao.murexide.network.oc.OcMappers
 import com.juhao.murexide.proto.group.list_member
 import com.juhao.murexide.proto.group.list_member_send
@@ -32,82 +31,25 @@ class GroupMemberRepository {
         size: Int = 50,
         keywords: String = ""
     ): Result<List<GroupMember>> = withContext(Dispatchers.IO) {
-        if (OcBackend.enabled) {
-            return@withContext runCatching {
-                val cid = groupId.toLongOrNull() ?: return@runCatching emptyList()
-                val diff = OcApi.members(cid, forceFull = page == 1)
-                val users = OcMappers.usersById(diff.users)
-                val members = diff.members.filter { !it.left }.map { OcMappers.member(it, users[it.user_id]) }
-                LocalCache.currentAccountId()?.let { accountId ->
-                    val scope = "$groupId:$page"
-                    if (page == 1) {
-                        LocalCache.deletePayloadsByScopePrefix(accountId, LocalCache.KIND_MEMBERS, "$groupId:%")
-                    }
-                    LocalCache.putPayload(
-                        accountId = accountId,
-                        kind = LocalCache.KIND_MEMBERS,
-                        scope = scope,
-                        payload = json.encodeToString(ListSerializer(GroupMember.serializer()), members),
-                        ttlMs = 5 * 60_000L
-                    )
+        return@withContext runCatching {
+            val cid = groupId.toLongOrNull() ?: return@runCatching emptyList()
+            val diff = OcApi.members(cid, forceFull = page == 1)
+            val users = OcMappers.usersById(diff.users)
+            val members = diff.members.filter { !it.left }.map { OcMappers.member(it, users[it.user_id]) }
+            LocalCache.currentAccountId()?.let { accountId ->
+                val scope = "$groupId:$page"
+                if (page == 1) {
+                    LocalCache.deletePayloadsByScopePrefix(accountId, LocalCache.KIND_MEMBERS, "$groupId:%")
                 }
-                members
+                LocalCache.putPayload(
+                    accountId = accountId,
+                    kind = LocalCache.KIND_MEMBERS,
+                    scope = scope,
+                    payload = json.encodeToString(ListSerializer(GroupMember.serializer()), members),
+                    ttlMs = 5 * 60_000L
+                )
             }
-        }
-        try {
-            val body = list_member_send(
-                data_ = list_member_send.Data(size = size, page = page),
-                group_id = groupId,
-                keywords = keywords
-            ).encode()
-
-            val request = Request.Builder()
-                .url("$baseUrl/v1/group/list-member")
-                .post(body.toRequestBody("application/octet-stream".toMediaType()))
-                .header("token", token)
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@use Result.failure(Exception("HTTP error: ${response.code}"))
-                }
-                val result = list_member.ADAPTER.decode(response.body.bytes())
-                if (result.status?.code != 1) {
-                    return@use Result.failure(Exception(result.status?.msg ?: "加载失败"))
-                }
-                val members = result.user.mapNotNull { u ->
-                    val info = u.user_info ?: return@mapNotNull null
-                    GroupMember(
-                        userId = info.user_id,
-                        name = info.name,
-                        avatarUrl = info.avatar_url,
-                        permissionLevel = u.permission_level,
-                        isVip = info.is_vip == 1,
-                        isGag = u.is_gag == 1,
-                        gagTime = u.gag_time
-                    )
-                }
-                LocalCache.currentAccountId()?.let { accountId ->
-                    val scope = "$groupId:$page"
-                    if (page == 1) {
-                        LocalCache.deletePayloadsByScopePrefix(
-                            accountId,
-                            LocalCache.KIND_MEMBERS,
-                            "$groupId:%"
-                        )
-                    }
-                    LocalCache.putPayload(
-                        accountId = accountId,
-                        kind = LocalCache.KIND_MEMBERS,
-                        scope = scope,
-                        payload = json.encodeToString(ListSerializer(GroupMember.serializer()), members),
-                        ttlMs = 5 * 60_000L
-                    )
-                }
-                Result.success(members)
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
+            members
         }
     }
 

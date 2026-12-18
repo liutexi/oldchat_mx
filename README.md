@@ -2,7 +2,10 @@
 
 ![图片](https://github.com/user-attachments/assets/71bcceba-5960-4ec1-957e-09b799ead637)
 
-一个云湖第三方客户端，采用 Material 3 Expressive 设计 
+一个基于 [旧聊第三版（旧聊 Next / oc.mcl0.cn）开放网关](https://oc.mcl0.cn/api-docs) 的第三方客户端，采用 Material 3 Expressive 设计。
+
+项目已完全切换到旧聊第三版开放网关：登录、资料、好友、会话、消息、群聊、实时同步与媒体全部通过
+`POST https://oc.mcl0.cn/open/api/rpc` 完成，不再连接原云湖（chat-go.jwzhd.com）服务器。
 
 # 构建
 
@@ -12,7 +15,7 @@
 git submodule update --init --recursive
 ```
 
-Android 构建环境需要 CMake 3.22.1 和 NDK 28.2.13676358。
+Android 构建环境需要 CMake 3.22.1 和 NDK 29.0.14033849。
 
 ## 固定签名
 
@@ -28,17 +31,12 @@ Android 构建环境需要 CMake 3.22.1 和 NDK 28.2.13676358。
 
 如需换成自己的签名，替换该 keystore 并同步修改 `app/build.gradle.kts` 中 `signingConfigs` 的别名与密码即可。
 
-# OC 开放网关后端（oc.mcl0.cn）
+# 旧聊第三版开放网关（oc.mcl0.cn）
 
-本分支在保留原云湖后端的同时，新增了一套对接 [旧聊 Next 开放网关](https://oc.mcl0.cn/api-docs) 的后端实现。
-核心聊天能力（登录/资料、好友、会话、消息、群成员、实时同步、媒体、朋友圈）改为走 `POST https://oc.mcl0.cn/open/api/rpc`，
-其余开放网关未放行的能力（社区、Bot 商店、表情包、网盘、群标签等）仍走原云湖后端。
+本项目完全对接 [旧聊第三版开放网关](https://oc.mcl0.cn/api-docs)：核心聊天能力（登录/资料、好友、会话、消息、群成员、实时同步、媒体）
+全部走 `POST https://oc.mcl0.cn/open/api/rpc`，原云湖后端及其开关已移除，主导航与设置中开放网关不支持的入口（社区、机器人广场、改资料、账号安全设置等）已删除。
 
-## 开关
-
-`network/oc/OcBackend.kt` 中的 `enabled` 控制是否启用 OC 后端（默认 `true`）。设为 `false` 可切回原云湖协议。
-
-## 新增代码结构
+## 代码结构
 
 | 文件 | 职责 |
 | --- | --- |

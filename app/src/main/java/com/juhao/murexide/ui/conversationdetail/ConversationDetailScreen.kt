@@ -225,14 +225,6 @@ fun ConversationDetailScreen(
                     Icon(AppIcons.Settings, "群设置")
                 }
             }
-            val bot = detail?.takeIf {
-                it.chatType == 3 && !it.createBy.isNullOrEmpty() && it.createBy == currentUserId
-            }
-            if (bot != null) {
-                IconButton(onClick = { onEditBot(bot) }) {
-                    Icon(AppIcons.Edit, "编辑机器人")
-                }
-            }
             IconButton(
                 onClick = {
                     showMore = false
@@ -254,21 +246,6 @@ fun ConversationDetailScreen(
                 ) {
                     if (state.isAdded == true) {
                         DropdownMenuItem(
-                            text = { Text("搜索聊天记录") },
-                            leadingIcon = { Icon(AppIcons.Search, null) },
-                            onClick = {
-                                showMore = false
-                                detail?.let { d ->
-                                    ChatSearchActivity.start(
-                                        context = context,
-                                        chatId = d.chatId,
-                                        chatType = d.chatType,
-                                        chatName = d.name
-                                    )
-                                }
-                            }
-                        )
-                        DropdownMenuItem(
                             text = { Text("设置会话背景") },
                             leadingIcon = { Icon(AppIcons.Image, null) },
                             onClick = {
@@ -276,16 +253,6 @@ fun ConversationDetailScreen(
                                 backgroundPicker.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
-                            }
-                        )
-                    }
-                    if (group != null) {
-                        DropdownMenuItem(
-                            text = { Text("群标签") },
-                            leadingIcon = { Icon(AppIcons.Tag, null) },
-                            onClick = {
-                                showMore = false
-                                onOpenTagManage(group, group.permissionLevel >= 2)
                             }
                         )
                     }
@@ -299,20 +266,6 @@ fun ConversationDetailScreen(
                                 viewModel.loadMembers(refresh = true)
                                 viewModel.loadGroupBots(refresh = true)
                             }
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("举报", color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = {
-                            Icon(
-                                AppIcons.Report,
-                                null,
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        onClick = {
-                            showMore = false
-                            viewModel.openReportDialog()
                         }
                     )
                 }
@@ -376,12 +329,13 @@ fun ConversationDetailScreen(
                         onLoadMembers = { viewModel.loadMembers() },
                         onLoadHistory = viewModel::loadMoreHistory,
                         onOpenMember = onOpenMember,
-                        canManageMembers = detail.permissionLevel >= 2,
-                        isGroupOwner = detail.permissionLevel == 100,
+                        // 旧聊第三版开放网关不支持群管理/禁言/踢人，隐藏相应入口
+                        canManageMembers = false,
+                        isGroupOwner = false,
                         onKickMember = viewModel::requestKickMember,
                         onGagMember = viewModel::requestGagMember,
                         onAdminToggle = viewModel::requestAdminToggle,
-                        canManageBots = detail.permissionLevel >= 2,
+                        canManageBots = false,
                         onRemoveBot = viewModel::requestRemoveBot,
                         onBotPermission = viewModel::requestBotPermission,
                         onBotSettings = viewModel::requestBotSettings,
@@ -700,19 +654,10 @@ private fun ConversationDetailContent(
         if (isGroup && isAdded == true) {
             item(key = "tabs") {
                 CapsuleTabBar(
-                    tabs = listOf("成员", "机器人", "媒体", "群云盘"),
-                    selectedTabIndex = selectedTab,
-                    onTabSelected = { index ->
-                        if (index == 3) {
-                            DiskActivity.start(
-                                context = context,
-                                chatId = detail.chatId,
-                                canManage = detail.permissionLevel >= 2
-                            )
-                        } else {
-                            onTabSelected(index)
-                        }
-                    },
+                    // 旧聊第三版开放网关不支持群云盘，移除该入口
+                    tabs = listOf("成员", "机器人", "媒体"),
+                    selectedTabIndex = selectedTab.coerceAtMost(2),
+                    onTabSelected = onTabSelected,
                     modifier = Modifier.padding(12.dp)
                 )
             }
@@ -897,14 +842,7 @@ private fun LazyListScope.memberTabItems(
                     placeholder = "搜索成员",
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(8.dp))
-                FilledTonalIconButton(
-                    onClick = onInviteFriends,
-                    modifier = Modifier.size(48.dp),
-                    shape = CircleShape
-                ) {
-                    Icon(AppIcons.Add, contentDescription = "邀请好友进群")
-                }
+                // 旧聊第三版开放网关不支持邀请好友入群，隐藏入口
             }
         }
     }

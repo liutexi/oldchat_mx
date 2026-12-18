@@ -2,7 +2,6 @@ package com.juhao.murexide.ui.mine
 
 import com.juhao.murexide.ui.icons.AppIcons
 
-import android.app.Activity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,8 +19,6 @@ import androidx.compose.foundation.clickable
 import com.juhao.murexide.repository.UserInfo
 import com.juhao.murexide.ui.components.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.window.Dialog
@@ -44,25 +41,8 @@ fun MineScreen(
         }
     )
 ) {
-    val context = LocalContext.current
     val scrollState = rememberScrollState()
     val uiState by viewModel.uiState.collectAsState()
-    
-    val avatarLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let {
-            viewModel.uploadAndChangeAvatar(context, it)
-        }
-    }
-
-    val editProfileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.loadUserInfo()
-        }
-    }
 
     StyledScaffold(
         title = { Text("我的") },
@@ -105,20 +85,8 @@ fun MineScreen(
                     continuousOnlineDay = state.continuousOnlineDay,
                     scrollState = scrollState,
                     paddingValues = it,
-                    introduction = state.introduction,
-                    onEditProfileClick = {
-                        editProfileLauncher.launch(
-                            EditProfileActivity.createIntent(context, token)
-                        )
-                    },
-                    onAvatarEditClick = {
-                        avatarLauncher.launch("image/*")
-                    }
+                    introduction = state.introduction
                 )
-
-                if (state.isUploadingAvatar) {
-                    UploadProgressDialog(progress = state.uploadProgress)
-                }
             }
         }
     }
@@ -170,9 +138,7 @@ private fun MineContent(
     continuousOnlineDay: Int?,
     introduction: String,
     scrollState: ScrollState,
-    paddingValues: PaddingValues,
-    onEditProfileClick: () -> Unit,
-    onAvatarEditClick: () -> Unit
+    paddingValues: PaddingValues
 ) {
     var isPhoneVisible by remember { mutableStateOf(false) }
     var isEmailVisible by remember { mutableStateOf(false) }
@@ -198,8 +164,6 @@ private fun MineContent(
         ProfileCard(
             userInfo = userInfo,
             introduction = introduction,
-            onEditProfileClick = onEditProfileClick,
-            onAvatarEditClick = onAvatarEditClick,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
 
@@ -335,8 +299,6 @@ private fun ActivityMetric(
 private fun ProfileCard(
     userInfo: UserInfo,
     introduction: String,
-    onEditProfileClick: () -> Unit,
-    onAvatarEditClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val formattedCoin = remember(userInfo.coin) {
@@ -347,7 +309,6 @@ private fun ProfileCard(
     }
 
     Surface(
-        onClick = onEditProfileClick,
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -355,36 +316,7 @@ private fun ProfileCard(
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(contentAlignment = Alignment.BottomEnd) {
-                    Avatar(
-                        url = userInfo.avatarUrl,
-                        size = 72.dp,
-                        modifier = Modifier.clickable {
-                            onAvatarEditClick()
-                        }
-                    )
-
-                    Surface(
-                        shape = MaterialShapes.Circle.toShape(),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        tonalElevation = 2.dp,
-                        modifier = Modifier
-                            .size(26.dp)
-                            .offset(x = 3.dp, y = 3.dp)
-                            .clickable {
-                                onAvatarEditClick()
-                            }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = AppIcons.Edit,
-                                contentDescription = "修改头像",
-                                modifier = Modifier.size(15.dp),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
+                Avatar(url = userInfo.avatarUrl, size = 72.dp)
 
                 Spacer(modifier = Modifier.width(16.dp))
 
@@ -417,12 +349,6 @@ private fun ProfileCard(
                         )
                     }
                 }
-                Icon(
-                    imageVector = AppIcons.ChevronRight,
-                    contentDescription = "编辑资料",
-                    modifier = Modifier.size(22.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
 
             Spacer(modifier = Modifier.height(18.dp))
