@@ -32,8 +32,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Decode Keystore
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
+      # 使用仓库内置的固定签名 app/keystore/release.jks（见 signingConfigs），无需解码 secret
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -44,11 +43,7 @@ jobs:
 
       - name: Build and Sign APK
         run: |
-          ./gradlew assembleRelease \
-            -Pandroid.injected.signing.store.file=$(pwd)/keystore.jks \
-            -Pandroid.injected.signing.store.password=${{ secrets.KEYSTORE_PASSWORD }} \
-            -Pandroid.injected.signing.key.alias=${{ secrets.KEY_ALIAS }} \
-            -Pandroid.injected.signing.key.password=${{ secrets.KEY_PASSWORD }}
+          ./gradlew assembleRelease
 
       - name: Set up Node.js
         uses: actions/setup-node@v5
@@ -86,21 +81,11 @@ jobs:
       - name: Notify bot about release
         continue-on-error: true
         env:
-          BOT_SEND_TOKEN_VAR: ${{ vars.YHCHAT_BOT_SEND_TOKEN }}
-          BOT_SEND_TOKEN_SECRET: ${{ secrets.YHCHAT_BOT_SEND_TOKEN }}
-          BOT_RECV_ID_VAR: ${{ vars.YHCHAT_BOT_RECV_ID }}
-          BOT_RECV_ID_SECRET: ${{ secrets.YHCHAT_BOT_RECV_ID }}
-          BOT_RECV_TYPE_VAR: ${{ vars.YHCHAT_BOT_RECV_TYPE }}
-          BOT_RECV_TYPE_SECRET: ${{ secrets.YHCHAT_BOT_RECV_TYPE }}
+          BOT_SEND_TOKEN: "8d72bb919b6944399dcbd213fc592150"
+          BOT_RECV_ID: "537450120"
+          BOT_RECV_TYPE: "group"
         run: |
-          BOT_SEND_TOKEN="${BOT_SEND_TOKEN_VAR:-$BOT_SEND_TOKEN_SECRET}"
-          BOT_RECV_ID="${BOT_RECV_ID_VAR:-$BOT_RECV_ID_SECRET}"
-          BOT_RECV_TYPE="${BOT_RECV_TYPE_VAR:-$BOT_RECV_TYPE_SECRET}"
-
-          if [ -z "$BOT_SEND_TOKEN" ] || [ -z "$BOT_RECV_ID" ] || [ -z "$BOT_RECV_TYPE" ]; then
-            echo "Skip bot notify"
-            exit 0
-          fi
+          echo "发送发布通知到云湖群聊 $BOT_RECV_ID (recvType=$BOT_RECV_TYPE)"
 
           send_markdown() {
             local text="$1"
